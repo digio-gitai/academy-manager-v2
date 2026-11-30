@@ -83,6 +83,11 @@ export function AttendanceCheckPanel({ classes }: AttendanceCheckPanelProps) {
   const [perfMessage, setPerfMessage] = useState('');
 
   const selectedClass = classes.find((c) => c.id === classId);
+  // 2026-11-30: 수업 날짜 이후에 등록된 신입생은 그날 명단에서 제외(과거 날짜 출석 보완 시 신입생이 끼던 문제).
+  // registeredAt은 'YYYY-MM-DD HH:MM' 형태라 앞 10자만 비교. 등록일이 비어 있으면 포함.
+  const roster = (selectedClass?.students ?? []).filter(
+    (s) => !s.registeredAt || s.registeredAt.slice(0, 10) <= sessionDate,
+  );
   const alreadySaved = savedRecords.length > 0;
   // 2026-09-22 추가: 이 날짜에 '전체휴강' 처리된 세션인지 — 반 전체 학생이
   // 전부 'cancelled' 상태로 저장돼 있으면 휴강 세션으로 간주한다.
@@ -199,7 +204,7 @@ export function AttendanceCheckPanel({ classes }: AttendanceCheckPanelProps) {
     // 2026-09-05: 결석 처리된 학생은 애초에 그날 수업이 없었으므로 과제
     // 수행도 저장 대상에서 제외한다(출결이 저장되어 있어야 걸러짐).
     // 2026-09-22: 휴강 처리된 날도 수업 자체가 없었던 거라 같은 이유로 제외.
-    const recs = selectedClass.students
+    const recs = roster
       .filter((s) => getStatus(s.id) !== 'absent' && getStatus(s.id) !== 'cancelled')
       .map((s) => ({ studentId: s.id, level: getPerf(s.id) }));
     setPerfSaving(true);
@@ -222,7 +227,7 @@ export function AttendanceCheckPanel({ classes }: AttendanceCheckPanelProps) {
 
   async function handleSave() {
     if (!selectedClass) return;
-    const recs: AttendanceRecord[] = selectedClass.students.map((s) => ({
+    const recs: AttendanceRecord[] = roster.map((s) => ({
       studentId: s.id,
       status: getStatus(s.id),
       note: getNote(s.id),
@@ -254,7 +259,7 @@ export function AttendanceCheckPanel({ classes }: AttendanceCheckPanelProps) {
    * 버튼이 필요 없음.
    */
   async function handleCancelClass() {
-    if (!selectedClass || selectedClass.students.length === 0) return;
+    if (!selectedClass || roster.length === 0) return;
     const reason = cancelReason.trim();
     if (!reason) return;
     const ok = window.confirm(
@@ -264,7 +269,7 @@ export function AttendanceCheckPanel({ classes }: AttendanceCheckPanelProps) {
         `나중에 수업을 하게 되면 학생별로 출석 체크 후 다시 저장하면 자동으로 정상 출결로 바뀝니다.`,
     );
     if (!ok) return;
-    const recs: AttendanceRecord[] = selectedClass.students.map((s) => ({
+    const recs: AttendanceRecord[] = roster.map((s) => ({
       studentId: s.id,
       status: 'cancelled',
       note: reason,
@@ -361,7 +366,7 @@ export function AttendanceCheckPanel({ classes }: AttendanceCheckPanelProps) {
                 className={styles.cancelClassButton}
                 onClick={handleCancelClass}
                 disabled={
-                  saving || loading || !cancelReason.trim() || !selectedClass || selectedClass.students.length === 0
+                  saving || loading || !cancelReason.trim() || !selectedClass || roster.length === 0
                 }
                 title={cancelReason.trim() ? '' : '휴강 사유를 먼저 입력해 주세요'}
               >
@@ -391,13 +396,13 @@ export function AttendanceCheckPanel({ classes }: AttendanceCheckPanelProps) {
           </div>
         )}
 
-        {!loading && (!selectedClass || selectedClass.students.length === 0) ? (
+        {!loading && (!selectedClass || roster.length === 0) ? (
           <p className={styles.emptyText}>{selectedClass?.name ?? '선택한'} 수업에 배정된 학생이 없습니다.</p>
         ) : (
           !loading &&
           selectedClass && (
             <>
-              {selectedClass.students.map((s) => {
+              {roster.map((s) => {
                 const status = getStatus(s.id);
                 return (
                   <div key={s.id} className={styles.studentRow}>
@@ -500,13 +505,13 @@ export function AttendanceCheckPanel({ classes }: AttendanceCheckPanelProps) {
         <p className={styles.emptyText}>결석 처리된 학생은 체크할 수 없습니다 — 출석 체크를 먼저 저장해주세요.</p>
         {perfLoading && <p className={styles.emptyText}>불러오는 중입니다...</p>}
         {perfError && !perfLoading && <p className={styles.emptyText}>불러오지 못했습니다: {perfError}</p>}
-        {!perfLoading && (!selectedClass || selectedClass.students.length === 0) ? (
+        {!perfLoading && (!selectedClass || roster.length === 0) ? (
           <p className={styles.emptyText}>{selectedClass?.name ?? '선택한'} 수업에 배정된 학생이 없습니다.</p>
         ) : (
           !perfLoading &&
           selectedClass && (
             <>
-              {selectedClass.students.map((s) => {
+              {roster.map((s) => {
                 const level = getPerf(s.id);
                 // 2026-09-05: 오늘 결석 처리된 학생은 체크 자체를 막는다 —
                 // 출석체크를 먼저 저장해야 반영됨(안 저장했으면 전원 활성 상태).
